@@ -1,0 +1,22 @@
+[package]
+name = "erp-db"
+description = "PostgreSQL persistence: posting engine, reversals, real-time reports."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+erp-domain.workspace = true
+chrono.workspace = true
+hex.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rust_decimal_macros.workspace = true
+tokio.workspace = true

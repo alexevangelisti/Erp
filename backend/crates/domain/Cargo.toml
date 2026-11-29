@@ -1,0 +1,17 @@
+[package]
+name = "erp-domain"
+description = "Pure accounting rules: codes, amounts, journal entry validation. No I/O."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+rust_decimal_macros.workspace = true
