@@ -151,6 +151,20 @@ All lengths are configurable maxima. Codes: uppercase `A–Z`, `0–9`; `-` allo
 | Oil & gas | Field / license / well | 15 | `FLD0003-WL0021` | JIB, lifting entitlements, decommissioning |
 | All | Production / volume (quantity + UoM) | — | `MWh`, `bbl`, `m²` | Unit cost, entitlement, allocations |
 
+### 5.3a Often-missed segments
+
+Segments that designs commonly forget. Most are already listed above; the last two are new.
+
+| # | Segment | Max len | Type | Example | Why it matters |
+|---|---|---|---|---|---|
+| 7 | Functional area | 4 | Alnum | `PROD` | P&L by function (IAS 1); without it only by-nature is possible |
+| 25 | House bank / bank account | 10 | Alnum | `BNK0000003` | Cash position by bank, bank reconciliation, cash management |
+| 27 | Sales channel / market | 6 | Alnum | `WEB001` | Revenue and margin analysis |
+| 28 | Grant / public funding | 12 | Alnum | `GRT000000004` | IAS 20, funded-project reporting |
+| 21 | Performance obligation | 15 | Alnum + `-` | `POB-2026-00088-01` | IFRS 15 revenue recognition below contract level |
+| 34 | Lease | 15 | Alnum + `-` | `LSE-2026-00012` | IFRS 16 right-of-use asset and lease liability (may reuse contract segment if leases are modelled as contracts) |
+| 35 | Consolidation / elimination unit | 10 | Alnum | `CU00000003` | Used by the consolidation add-on for elimination and sub-group consolidation |
+
 ### 5.4 Flexible tags
 User-defined dimension types and values, stored as a **dimension set ID** (each unique
 combination stored once; line holds the ID). Value max length 20.
@@ -206,13 +220,82 @@ Ownership % + method per entity per ledger, effective-dated: subsidiary (full + 
 joint operation (proportionate), joint venture / associate (equity method), investment (fair value).
 Incorporated JVs are separate entities in the system.
 
-## 7. Header / line attributes (non-dimension)
-- Dates: document, posting, **VAT date**, value date, **service period start/end**.
-- Tax: tax code, jurisdiction, withholding type, reverse charge, e-invoice ID (SDI, Peppol).
-- Currencies: transaction, local, group, optional per-ledger; rate type and rate.
-- Quantity + unit of measure.
-- Open items: payment terms, due date, dunning level, clearing document.
-- Audit: source system, user, approval, reason code, reversal link, source document link.
+## 7. Header and line attributes (non-dimension)
+
+Attributes that are not reporting dimensions but are required for control, tax, open items and audit.
+"Sys" = set by the system, never typed by users.
+
+### 7.1 Journal entry header
+
+| Group | Attribute | Type | Rule | Notes |
+|---|---|---|---|---|
+| Identity | Entry ID | UUID / bigint | Sys | Internal key |
+| | Entry number | Text | Sys | **Gapless** per entity + ledger + fiscal year (statutory journal numbering, e.g. Italian *libro giornale*) |
+| | Entity | FK | Required | |
+| | Ledger / ledger group | FK | Required | Leading ledger, a specific extension ledger, or "all ledgers" |
+| Classification | Document type | Code | Required | e.g. `SI` sales invoice, `PI` purchase invoice, `PY` payment, `JE` manual, `AC` accrual, `JV` JV distribution |
+| | Source module | Code | Sys | AR, AP, FA, INV, PAY, GL, JV, CONS |
+| | Reason code | Code | Required for manual entries and reversals | Why the entry was made |
+| Dates | Document date | Date | Required | Date on the source document |
+| | Posting date | Date | Required | Decides the fiscal period |
+| | Fiscal year / period | FK | Sys | Derived from posting date; checked against period status |
+| | VAT date | Date | Required when tax lines exist | May differ from posting date (e.g. SDI receipt date) |
+| | Entry timestamp | Timestamptz | Sys | When it was actually posted |
+| References | Source document ID | FK | Sys | Link to invoice, payment, asset, payroll run |
+| | External reference | Text(35) | Optional | e.g. supplier's invoice number |
+| | E-invoice ID | Text | When applicable | SDI, Peppol identifiers |
+| | VAT register + protocol number | Text | When applicable | Italian VAT registers |
+| | Batch / import ID | FK | Sys | Groups entries from one import or run |
+| | Idempotency key | Text | Sys | Prevents double posting on retries |
+| Currency | Transaction currency | ISO 4217 | Required | |
+| | Rate type | Code | Required | e.g. spot, average, budget |
+| | Exchange rate(s) | Numeric | Sys | Transaction→local, transaction→group; stored, never recalculated |
+| Status | Status | Enum | Sys | Draft → posted → reversed. Posted entries are immutable. |
+| | Reversal of / reversed by | FK | Sys | Two-way link |
+| | Recurring / template ID | FK | Optional | Recurring entries |
+| | Header text | Text(255) | Optional | |
+| Audit | Created by / at | FK / timestamptz | Sys | |
+| | Approved by / at | FK / timestamptz | When workflow requires | |
+| | Source system | Code | Sys | Internal module or external system |
+| | Posting rule version | FK | Sys | Which posting-engine rule set produced the entry |
+| | Hash (optional) | Text | Sys | Chained hash for tamper evidence |
+
+### 7.2 Journal line
+
+| Group | Attribute | Type | Rule | Notes |
+|---|---|---|---|---|
+| Identity | Line number | Int | Sys | Unique within entry |
+| | Account | FK | Required | Natural account |
+| | Debit/credit indicator | `D` / `C` | Required | Amounts stored as positive with indicator, or signed; pick one and enforce |
+| Amounts | Transaction amount + currency | Numeric(19,4) | Required | |
+| | Local amount | Numeric(19,4) | Sys | Entity functional currency |
+| | Group amount | Numeric(19,4) | Sys | Needed by consolidation add-on |
+| | Ledger-specific amount | Numeric(19,4) | Optional | Only if a ledger has its own currency |
+| Quantity | Quantity + unit of measure | Numeric + code | By account | MWh, bbl, m², units, hours |
+| Tax | Tax code | FK | By account rule | Drives rate, register, reporting box |
+| | Tax base amount | Numeric | Sys | Taxable base for this tax line |
+| | Tax type | Code | Sys | VAT, withholding, sales/use tax |
+| | Tax jurisdiction | Code | Sys | Country / region / municipality |
+| | Reverse charge / split payment flag | Bool | Sys | Italian split payment, EU reverse charge |
+| | Withholding tax type + amount | Code + numeric | When applicable | |
+| Open items | Due date | Date | Open-item accounts | |
+| | Payment terms | FK | Open-item accounts | |
+| | Payment method | Code | Optional | Transfer, SEPA direct debit, RiBa, etc. |
+| | Payment block / dunning block | Code | Optional | |
+| | Dunning level | Int | Sys | |
+| | Clearing entry + clearing date | FK / date | Sys | Set when the item is matched |
+| Periods | Service period start / end | Date | Optional | Drives automatic accruals and deferrals |
+| | Value date | Date | Bank lines | Interest and cash position |
+| References | Source document line | FK | Sys | Invoice line, delivery line, payroll line |
+| | Assignment / sort reference | Text(18) | Optional | For matching and sorting |
+| | Line text | Text(255) | Optional | |
+| Traceability | Generated by rule | FK | Sys | Which posting or derivation rule produced the line |
+| | Derivation trace | JSONB | Sys | Which dimensions were defaulted or derived, and from what |
+| | JV distribution flag + share % | Bool + numeric | Sys | Lines generated by the JV partner distribution |
+| | Allocation run ID | FK | Sys | Lines generated by cost allocations |
+| Reconciliation | Bank reconciliation status | Enum | Sys | Unmatched / matched / reconciled |
+| | IC match ID | FK | Sys | Links to the counterpart line in the partner entity |
+| Flags | Statistical | Bool | Sys | From account type |
 
 ## 8. Example: sales invoice (IT0001, Milan)
 10 licenses, €10,000 + 22% VAT, cost €6,000.
